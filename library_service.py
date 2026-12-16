@@ -88,3 +88,47 @@ class LibraryService:
         loan.copy.is_available = True
 
         return loan
+
+    
+    def search_books(self, query):
+        query = query.strip().lower()
+
+        if not query:
+            return []
+
+        results = []
+
+        books = self.book_repository.list()
+
+        for book in books:
+            title = book.title.lower()
+            author = book.author.lower()
+
+            score = 0
+
+            # Exact title match
+            if title == query:
+                score += 10
+
+            # Partial title match
+            elif query in title:
+                score += 5
+
+            # Author match
+            if query in author:
+                score += 3
+
+            if score > 0:
+                results.append({
+                    "book": book,
+                    "score": score
+                })
+
+        # Sort by score from highest to lowest
+        results = sorted(
+            results,
+            key=lambda item: item["score"],
+            reverse=True
+        )
+
+        return results[:10]
