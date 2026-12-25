@@ -1,51 +1,69 @@
 
+
 # Library Lending Service
+
+A Python-based Library Lending Service built in three development phases, covering core library operations, REST API development, SQLite persistence, LRU caching, and concurrency safety.
 
 ## About the Project
 
-Library Lending Service is a beginner-friendly Python project that manages books, physical copies, and borrowing operations.
+Library Lending Service manages books, physical copies, and borrowing operations.
 
 It allows users to:
-- Store book information.
-- Manage multiple copies of books.
-- Checkout available books.
-- Return borrowed books.
+- Store book information and manage multiple copies.
+- Checkout available books and return borrowed books.
 - Track loan due dates.
-- Handle errors when books are unavailable or loans are invalid.
+- Handle unavailable books and invalid loans.
 - Search books using relevance-based ranking.
-- Access library operations through REST API endpoints.
+- Persist library data using SQLite.
+- Cache repeated search queries using an LRU cache.
+- Prevent multiple users from checking out the same copy concurrently.
 
 ## Technologies Used
 
 - Python
 - Dataclasses
 - FastAPI
+- SQLite
+- SQL
 - Uvicorn
 - Pytest
 - HTTPX
-- In-memory storage using dictionaries
+- Collections OrderedDict
+- ThreadPoolExecutor
+- In-memory repositories
 
 ## Project Structure
 
 ```text
 library-lending-service/
-- models.py
-- store.py
-- library_service.py
-- test_library.py
-- main.py
-- seed_data.py
-- test_api.py
-- requirements.txt
-- README.md
+│
+├── models.py
+├── store.py
+├── database.py
+├── sqlite_store.py
+├── library_service.py
+├── lru_cache.py
+├── main.py
+├── seed_data.py
+│
+├── test_library.py
+├── test_api.py
+├── test_sqlite_store.py
+├── test_sqlite_integration.py
+├── test_lru_cache.py
+├── test_search_cache.py
+├── test_concurrency.py
+│
+├── requirements.txt
+└── README.md
 ```
 
 ## Features
 
 ### Week 1: Core Domain Model and In-Memory Service
 
-1. Book and Copy management.
-2. In-memory repositories.
+1. Book, Copy, and Loan models using Python dataclasses.
+2. In-memory repositories using dictionaries.
 3. Book checkout with a 14-day due date.
 4. Book return functionality.
 5. Custom exception handling.
@@ -61,9 +79,92 @@ library-lending-service/
 6. Case-insensitive string matching.
 7. HTTP error handling:
    - 409 – No copies available.
-   - 404 – Loan not found.
-8. 21 sample books for testing search functionality.
+   - 404 – Resource not found.
+8. 21 sample books for search functionality.
 9. API testing using FastAPI TestClient.
+
+### Week 3: Persistence, Caching and Concurrency Safety
+
+1. SQLite database integration.
+2. Database tables for books, copies, and loans.
+3. SQLite-backed book and loan repositories.
+4. Environment-based storage configuration.
+5. LRU cache implemented using `collections.OrderedDict`.
+6. Search result caching using normalized queries.
+7. Cache hit and miss tracking.
+8. Cache invalidation after successful checkout and return.
+9. Concurrency-safe checkout using SQLite `BEGIN IMMEDIATE` transactions.
+10. Conditional database updates to prevent duplicate checkout of the same copy.
+11. SQLite integration testing using temporary database files.
+12. Cache statistics endpoint.
+
+## SQLite Database Design
+
+The application uses three tables:
+
+| Table | Purpose |
+|---|---|
+| books | Stores book details |
+| copies | Stores physical copies and availability |
+| loans | Stores borrower and loan information |
+
+Foreign key relationships maintain data consistency between books, copies, and loans.
+
+## Storage Configuration
+
+The application supports two storage modes.
+
+### In-memory storage
+
+Default configuration:
+
+```cmd
+set LIBRARY_STORAGE=memory
+```
+
+### SQLite storage
+
+```cmd
+set LIBRARY_STORAGE=sqlite
+```
+
+Set a custom SQLite database path:
+
+```cmd
+set LIBRARY_DB_PATH=app_library.db
+```
+
+The application creates the required database tables automatically.
+
+The same LibraryService works with both repository implementations.
+
+## LRU Search Cache
+
+The project uses Python's `collections.OrderedDict` to implement an LRU cache.
+
+Features:
+- Maximum cache size of 100 entries.
+- Search queries are normalized before caching.
+- Frequently accessed entries are moved to the most recently used position.
+- Least recently used entries are removed when the cache reaches capacity.
+- Cache is cleared after successful checkout and return.
+- Cache hit and miss statistics are available through `/stats`.
+
+## Concurrency Safety
+
+SQLite checkout operations use `BEGIN IMMEDIATE` to acquire a write lock before updating copy availability.
+
+The application also uses a conditional SQL update:
+
+```sql
+UPDATE copies
+SET is_available = 0
+WHERE copy_id = ? AND is_available = 1;
+```
+
+If another request has already checked out the copy, the update affects zero rows and the checkout fails.
+
+This prevents two users from successfully borrowing the same physical copy.
 
 ## Search Ranking Logic
 
@@ -73,23 +174,23 @@ The search feature calculates scores based on:
 - +5 points when the title contains the search query.
 - +3 points when the author contains the search query.
 
-Search results are sorted in descending order using Python's `sorted()` function with a custom key.
-
-The API returns the top 10 matching results.
+Search results are sorted in descending order, and the API returns the top 10 matching results.
 
 ## API Endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
+| GET | `/` | Welcome message and storage mode |
 | POST | `/checkout` | Checkout a book |
 | POST | `/return/{loan_id}` | Return a borrowed book |
-| GET | `/books` | Get all books |
-| GET | `/loans/{loan_id}` | Get loan details |
+| GET | `/books` | Retrieve all books |
+| GET | `/loans/{loan_id}` | Retrieve loan details |
 | GET | `/books/search?q=python` | Search books |
+| GET | `/stats` | View cache statistics |
 
 ## Example API Requests
 
-### 1. Checkout a Book
+### Checkout a Book
 
 POST `/checkout`
 
@@ -100,21 +201,45 @@ POST `/checkout`
 }
 ```
 
-### 2. Search Books
+### Search Books
 
 GET `/books/search?q=Python`
 
-### 3. Get All Books
+### Get All Books
 
 GET `/books`
 
-### 4. Return a Book
+### Return a Book
 
 POST `/return/{loan_id}`
 
+### Cache Statistics
+
+GET `/stats`
+
+Example response:
+
+```json
+{
+  "storage": "sqlite",
+  "cache": {
+    "hits": 1,
+    "misses": 1,
+    "size": 1
+  }
+}
+```
+
 ## Installation
 
-Install the required packages:
+Clone the repository:
+
+```bash
+git clone https://github.com/khushii255/library-lending-service.git
+cd library-lending-service
+```
+
+Install dependencies:
 
 ```bash
 python -m pip install -r requirements.txt
@@ -122,9 +247,17 @@ python -m pip install -r requirements.txt
 
 ## Run the Application
 
-Start the FastAPI server:
+For in-memory storage:
 
 ```bash
+python -m uvicorn main:app --reload
+```
+
+For SQLite storage on Windows CMD:
+
+```cmd
+set LIBRARY_STORAGE=sqlite
+set LIBRARY_DB_PATH=app_library.db
 python -m uvicorn main:app --reload
 ```
 
@@ -134,7 +267,7 @@ http://127.0.0.1:8000/docs
 
 ## Run Tests
 
-Execute all unit and API tests:
+Execute the complete test suite:
 
 ```bash
 python -m pytest -v
@@ -142,10 +275,21 @@ python -m pytest -v
 
 ### Test Results
 
-- Week 1 unit tests: 5 passed.
-- Week 2 API tests: 5 passed.
-- Total: 10 tests passed.
+Latest test execution:
+
+**20 tests passed.**
+
+Coverage includes:
+- Library service unit tests.
+- REST API tests.
+- SQLite repository tests.
+- SQLite integration tests.
+- LRU cache tests.
+- Repeated search cache tests.
+- Concurrent checkout safety tests.
 
 ## Author
 
 Khushi Trivedi
+
+GitHub: https://github.com/khushii255/library-lending-service
