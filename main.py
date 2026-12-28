@@ -1,14 +1,17 @@
 
 
 import os
+import logging
+import time
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from models import Book
 from seed_data import seed_books
 from store import BookRepository, LoanRepository
 from sqlite_store import SqliteBookRepository, SqliteLoanRepository
-from database import create_tables
+from database import create_tables, get_connection
 
 from library_service import (
     LibraryService,
@@ -18,7 +21,35 @@ from library_service import (
 )
 
 
+# Configure application logging.
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("shelfspace")
+
+
 app = FastAPI(title="ShelfSpace Library API")
+
+
+# Request logging middleware.
+@app.middleware("http")
+async def request_logging_middleware(request, call_next):
+
+    start_time = time.perf_counter()
+
+    response = await call_next(request)
+
+    duration = time.perf_counter() - start_time
+
+    logger.info(
+        "request_completed",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_seconds": round(duration, 4)
+        }
+    )
+
+    return response
 
 
 # Select storage using an environment variable.
@@ -51,9 +82,16 @@ if not book_repository.list():
     seed_books(book_repository)
 
 
+# Request models.
 class CheckoutRequest(BaseModel):
     isbn: str
     borrower_name: str
+
+
+class BookImportRequest(BaseModel):
+    title: str
+    author: str
+    isbn: str
 
 
 @app.get("/")
@@ -113,6 +151,47 @@ def get_books():
     ]
 
 
+@app.post("/books/import")
+def import_books(books: list[BookImportRequest]):
+
+    # Load existing ISBNs into a set.
+    seen_isbns = {
+        book.isbn for book in book_repository.list()
+    }
+
+    added = 0
+    skipped_duplicates = 0
+
+    for item in books:
+
+        isbn = item.isbn.strip()
+
+        # Skip existing ISBNs and duplicates in this batch.
+        if isbn in seen_isbns:
+            skipped_duplicates += 1
+            continue
+
+        book = Book(
+            title=item.title,
+            author=item.author,
+            isbn=isbn
+        )
+
+        book_repository.add(book)
+
+        # Remember ISBN for future duplicate checks.
+        seen_isbns.add(isbn)
+        added += 1
+
+    # Clear cached searches after importing books.
+    library_service.search_cache.clear()
+
+    return {
+        "added": added,
+        "skipped_duplicates": skipped_duplicates
+    }
+
+
 @app.get("/books/search")
 def search_books(q: str):
     results = library_service.search_books(q)
@@ -153,3 +232,37 @@ def get_stats():
         "storage": STORAGE_TYPE,
         "cache": library_service.search_cache.stats()
     }
+
+@app.get("/health")
+def health_check():
+
+    try:
+        if STORAGE_TYPE == "sqlite":
+            connection = get_connection()
+
+            try:
+                connection.execute("SELECT 1").fetchone()
+            finally:
+                connection.close()
+
+        else:
+            # Check that the in-memory repository is accessible.
+            book_repository.list()
+
+        cache_stats = library_service.search_cache.stats()
+
+        return {
+            "status": "healthy",
+            "database": "connected",
+            "storage": STORAGE_TYPE,
+            "cache_size": cache_stats["size"]
+        }
+
+    except Exception:
+        logger.exception("health_check_failed")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Service is unhealthy"
+        )
+
