@@ -1,12 +1,11 @@
 
+# ShelfSpace - Library Lending Service
 
-# Library Lending Service
-
-A Python-based Library Lending Service built in three development phases, covering core library operations, REST API development, SQLite persistence, LRU caching, and concurrency safety.
+A Python-based Library Lending Service developed across four development phases, covering core library operations, REST API development, SQLite persistence, LRU caching, concurrency safety, CI automation, and deployment readiness.
 
 ## About the Project
 
-Library Lending Service manages books, physical copies, and borrowing operations.
+ShelfSpace is a Library Lending Service that manages books, physical copies, and borrowing operations.
 
 It allows users to:
 - Store book information and manage multiple copies.
@@ -17,10 +16,13 @@ It allows users to:
 - Persist library data using SQLite.
 - Cache repeated search queries using an LRU cache.
 - Prevent multiple users from checking out the same copy concurrently.
+- Import books in bulk with ISBN-based duplicate detection.
+- Monitor application health and database connectivity.
+- Automatically run tests through GitHub Actions.
 
 ## Technologies Used
 
-- Python
+- Python 3.14
 - Dataclasses
 - FastAPI
 - SQLite
@@ -31,11 +33,18 @@ It allows users to:
 - Collections OrderedDict
 - ThreadPoolExecutor
 - In-memory repositories
+- Git and GitHub
+- GitHub Actions
+- Python Logging
 
 ## Project Structure
 
 ```text
 library-lending-service/
+│
+├── .github/
+│   └── workflows/
+│       └── ci.yml
 │
 ├── models.py
 ├── store.py
@@ -53,9 +62,11 @@ library-lending-service/
 ├── test_lru_cache.py
 ├── test_search_cache.py
 ├── test_concurrency.py
+├── test_import_books.py
 │
 ├── requirements.txt
-└── README.md
+├── README.md
+└── DEPLOY.md
 ```
 
 ## Features
@@ -97,6 +108,20 @@ library-lending-service/
 10. Conditional database updates to prevent duplicate checkout of the same copy.
 11. SQLite integration testing using temporary database files.
 12. Cache statistics endpoint.
+
+### Week 4: CI, Bulk Import and Deployment Readiness
+
+1. GitHub Actions workflow for automated testing.
+2. CI execution on every push and pull request targeting `main`.
+3. Bulk book import using the `POST /books/import` endpoint.
+4. ISBN-based duplicate detection using Python sets.
+5. Efficient duplicate handling without nested-loop comparisons.
+6. Testing bulk import with 500 books and 100 deliberate duplicates.
+7. Request logging middleware recording HTTP method, path, status code, and request duration.
+8. Health monitoring through the `GET /health` endpoint.
+9. SQLite database connectivity verification.
+10. Search cache size monitoring.
+11. Deployment documentation in `DEPLOY.md`.
 
 ## SQLite Database Design
 
@@ -186,7 +211,9 @@ Search results are sorted in descending order, and the API returns the top 10 ma
 | GET | `/books` | Retrieve all books |
 | GET | `/loans/{loan_id}` | Retrieve loan details |
 | GET | `/books/search?q=python` | Search books |
+| POST | `/books/import` | Import books in bulk |
 | GET | `/stats` | View cache statistics |
+| GET | `/health` | Check application and database health |
 
 ## Example API Requests
 
@@ -213,22 +240,67 @@ GET `/books`
 
 POST `/return/{loan_id}`
 
-### Cache Statistics
+### Bulk Import Books
 
-GET `/stats`
+POST `/books/import`
+
+```json
+[
+  {
+    "title": "Python Basics",
+    "author": "John Smith",
+    "isbn": "ISBN101"
+  },
+  {
+    "title": "Java Programming",
+    "author": "Alex Brown",
+    "isbn": "ISBN102"
+  }
+]
+```
 
 Example response:
 
 ```json
 {
-  "storage": "sqlite",
-  "cache": {
-    "hits": 1,
-    "misses": 1,
-    "size": 1
-  }
+  "added": 2,
+  "skipped_duplicates": 0
 }
 ```
+
+### Cache Statistics
+
+GET `/stats`
+
+### Health Check
+
+GET `/health`
+
+Example response when SQLite storage is enabled:
+
+```json
+{
+  "status": "healthy",
+  "database": "connected",
+  "storage": "sqlite",
+  "cache_size": 0
+}
+```
+
+## Continuous Integration
+
+GitHub Actions automatically runs the complete Pytest suite.
+
+Workflow configuration:
+
+`.github/workflows/ci.yml`
+
+The workflow:
+- Runs on every push to `main`.
+- Runs on pull requests targeting `main`.
+- Sets up Python 3.14.
+- Installs dependencies from `requirements.txt`.
+- Executes `python -m pytest -v`.
 
 ## Installation
 
@@ -265,6 +337,10 @@ Open the interactive API documentation:
 
 http://127.0.0.1:8000/docs
 
+Health check:
+
+http://127.0.0.1:8000/health
+
 ## Run Tests
 
 Execute the complete test suite:
@@ -273,11 +349,9 @@ Execute the complete test suite:
 python -m pytest -v
 ```
 
-### Test Results
+### Latest Test Results
 
-Latest test execution:
-
-**20 tests passed.**
+**22 tests passed successfully.**
 
 Coverage includes:
 - Library service unit tests.
@@ -287,9 +361,17 @@ Coverage includes:
 - LRU cache tests.
 - Repeated search cache tests.
 - Concurrent checkout safety tests.
+- Bulk import and duplicate ISBN handling.
+
+## Deployment Documentation
+
+For environment configuration, database initialization, production startup, and CI instructions, see [DEPLOY.md](DEPLOY.md).
 
 ## Author
 
 Khushi Trivedi
 
 GitHub: https://github.com/khushii255/library-lending-service
+
+
+
